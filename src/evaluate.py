@@ -2,6 +2,7 @@
 import torch
 from torch.utils.data import DataLoader
 from src.metrics.xview2 import XView2Metric
+from src.metrics.binary import BinaryMetric, damage_probability
 
 NUM_CLASSES = 5
 IGNORE_INDEX = 255
@@ -52,3 +53,24 @@ def evaluate(model, dataset, device,num_workers=4):
     scores_per_type = {t: m.compute_f1() for t, m in per_type.items()}
     return overall.compute_f1(), scores_per_type, confusion
         
+def evaluate_binary(model, dataset, device, reports, threshold=0.5, num_workers=4):
+    data_loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=num_workers)
+    model.eval()
+
+    metrics = {name: BinaryMetric() for name in reports}
+
+    with torch.no_grad():
+        for pre, post, mask in data_loader:
+            pre = pre.to(device)
+            post = post.to(device)
+            mask = mask.to(device)
+
+            with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=(device == "cuda")):
+                logits = model(pre, post)
+
+            # one prediction per report: damaged if p(damaged) > threshold
+            for name, damage_classes in reports.items():
+                pred = damage_probability(logits, damage_classes) > threshold
+                metrics[name].update(pred, mask)
+
+    return {name: m.compute() for name, m in metrics.items()}
