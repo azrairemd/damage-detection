@@ -1,0 +1,21 @@
+# Fine-tuning of Siamese TransUNet (class-weighted CE) on KATE-CD with a new 2-class head
+experiment: kate_cd_finetune
+
+data:
+  kate_root: /kaggle/input/notebooks/azra41221/10a-kate-cd-download/kate_cd
+
+model:
+  checkpoint: /kaggle/input/notebooks/azra41221/09d5-resume-transunet-ce-lowlr/outputs/transunet_ce_lowlr/best.pt
+  num_classes: 2
+
+loss:
+  name: class_weighted_ce   
+
+training:
+  batch_size: 4
+  val_batch_size: 1
+  num_workers: 4
+  learning_rate: 0.0001        
+  encoder_learning_rate: 0.00001 
+  max_epochs: 30
+  out_dir: /kaggle/working/outputs/kate_cd_finetune
