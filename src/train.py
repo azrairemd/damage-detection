@@ -26,9 +26,9 @@ def train_one_epoch(model, loader, loss_fn, optimizer, device, scaler):
 
     return total_loss / len(loader)
 
-def validate(model, loader, device):
+def validate(model, loader, device, num_classes=5):
     model.eval()
-    metric = XView2Metric()
+    metric = XView2Metric(num_classes)
 
     with torch.no_grad():
         for pre, post, mask in loader:
@@ -44,13 +44,11 @@ def validate(model, loader, device):
 
     return metric.compute_f1()
 
-# with DataParallel the real model is inside model.module
 def unwrap(model):
     if isinstance(model, torch.nn.DataParallel):
         return model.module
     return model
 
-# log 
 def append_log(path, row):
     write_header = not os.path.exists(path)
     with open(path, "a", newline="") as f:
@@ -59,8 +57,13 @@ def append_log(path, row):
             writer.writeheader()
         writer.writerow(row)
 
-# early stopping (patience = 20%)
-def fit(model, train_loader, val_loader, loss_fn, optimizer, device, max_epochs, out_dir, resume=False, time_limit_hours=None):
+
+DAMAGE_NAMES = {
+    5: ["no_damage", "minor", "major", "destroyed"] # include no damage
+    ,4: ["minor", "major", "destroyed"]} # no damage = background
+
+def fit(model, train_loader, val_loader, loss_fn, optimizer, device, max_epochs, out_dir, resume=False, time_limit_hours=None,
+        num_classes=5):
     os.makedirs(out_dir, exist_ok=True)
     last_path = os.path.join(out_dir, "last.pt")
 
@@ -87,21 +90,17 @@ def fit(model, train_loader, val_loader, loss_fn, optimizer, device, max_epochs,
 
     for epoch in range(start_epoch, max_epochs + 1):
         train_loss = train_one_epoch(model, train_loader, loss_fn, optimizer, device, scaler)
-        val = validate(model, val_loader, device)
+        val = validate(model, val_loader, device, num_classes)
         print(f"epoch {epoch}/{max_epochs}  train loss {train_loss:.4f}  "
-              f"val score {val['score']:.4f} (loc {val['f1_loc']:.4f}, dmg {val['f1_dmg']:.4f})")
+              f"val score {val['score']:.4f} (loc {val['f1_loc']:.4f}, dmg {val['f1_dmg']:.4f}, mIoU {val['miou']:.4f})")
 
-        append_log(log_path, {
-            "epoch": epoch,
-            "train_loss": train_loss,
-            "val_score": val["score"],
-            "f1_loc": val["f1_loc"],
-            "f1_dmg": val["f1_dmg"],
-            "f1_no_damage": val["f1_per_class"][1],
-            "f1_minor": val["f1_per_class"][2],
-            "f1_major": val["f1_per_class"][3],
-            "f1_destroyed": val["f1_per_class"][4],
-        })
+        row = {"epoch": epoch, "train_loss": train_loss, "val_score": val["score"],
+               "f1_loc": val["f1_loc"], "f1_dmg": val["f1_dmg"]}
+        for c, name in zip(range(1, num_classes), DAMAGE_NAMES[num_classes]):
+            row[f"f1_{name}"] = val["f1_per_class"][c]
+        row["miou"] = val["miou"]
+        row["miou_damage"] = val["miou_damage"]
+        append_log(log_path, row)
 
         if val["score"] > best_score:
             best_score = val["score"]
@@ -123,7 +122,6 @@ def fit(model, train_loader, val_loader, loss_fn, optimizer, device, max_epochs,
             print(f"Early stopping: no improvement for {patience} epochs")
             break
 
-        # stop before the Kaggle session limit
         if time_limit_hours is not None:
             elapsed_hours = (time.time() - start_time) / 3600
             hours_per_epoch = elapsed_hours / (epoch - start_epoch + 1)
