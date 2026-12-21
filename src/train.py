@@ -44,6 +44,7 @@ def validate(model, loader, device, num_classes=5):
 
     return metric.compute_f1()
 
+
 def unwrap(model):
     if isinstance(model, torch.nn.DataParallel):
         return model.module
