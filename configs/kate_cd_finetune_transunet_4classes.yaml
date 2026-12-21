@@ -1,0 +1,25 @@
+# Fine-tuning of Siamese TransUNet (xBD, 4 classes) on KATE-CD with a new 2-class head
+experiment: kate_cd_finetune_transunet_4classes
+
+data:
+  kate_root: /kaggle/input/notebooks/azra41221/10a-kate-cd-download/kate_cd
+
+model:
+  name: siamese_transunet
+  checkpoint: /kaggle/input/notebooks/aleynaalaca/11b-train-transunet-xbd-4classes/outputs/transunet_xbd_4classes_ce/best.pt
+  xbd_num_classes: 4
+  num_classes: 2
+
+loss:
+  name: class_weighted_ce
+  gamma: 0.0
+  class_weights: [0.3266, 1.6734]
+
+training:
+  batch_size: 4
+  val_batch_size: 1
+  num_workers: 4
+  learning_rate: 0.0001         
+  encoder_learning_rate: 0.00001
+  max_epochs: 30
+  out_dir: /kaggle/working/outputs/kate_cd_finetune_transunet_4classes

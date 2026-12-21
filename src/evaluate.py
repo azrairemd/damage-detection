@@ -14,22 +14,22 @@ def load_model(model, checkpoint_path, device):
     model.eval()
     return model
 
-def update_confusion_matrix(confusion, pred, target):
+def update_confusion_matrix(confusion, pred, target, num_classes=NUM_CLASSES):
     valid = target != IGNORE_INDEX
     true = target[valid]
     pred = pred[valid]
 
-    index = true * NUM_CLASSES + pred
-    counts = torch.bincount(index, minlength=NUM_CLASSES ** 2)
-    confusion += counts.reshape(NUM_CLASSES, NUM_CLASSES).cpu()
+    index = true * num_classes + pred
+    counts = torch.bincount(index, minlength=num_classes ** 2)
+    confusion += counts.reshape(num_classes, num_classes).cpu()
 
-def evaluate(model, dataset, device,num_workers=4):
+def evaluate(model, dataset, device, num_workers=4, num_classes=NUM_CLASSES):
     data_loader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=num_workers)
     model.eval()
 
-    overall = XView2Metric()
+    overall = XView2Metric(num_classes)
     per_type = {}
-    confusion = torch.zeros(NUM_CLASSES, NUM_CLASSES, dtype=torch.long)
+    confusion = torch.zeros(num_classes, num_classes, dtype=torch.long)
 
     with torch.no_grad():
         for i, (pre, post, mask) in enumerate(data_loader):
@@ -45,10 +45,10 @@ def evaluate(model, dataset, device,num_workers=4):
 
             disaster_type = dataset.pairs["disaster_type"].iloc[i]
             if disaster_type not in per_type:
-                per_type[disaster_type] = XView2Metric()
+                per_type[disaster_type] = XView2Metric(num_classes)
             per_type[disaster_type].update(pred, mask)
 
-            update_confusion_matrix(confusion, pred, mask)
+            update_confusion_matrix(confusion, pred, mask, num_classes)
 
     scores_per_type = {t: m.compute_f1() for t, m in per_type.items()}
     return overall.compute_f1(), scores_per_type, confusion

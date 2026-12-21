@@ -7,14 +7,18 @@ from src.models.siamese_transunet import SiameseTransUNet
 from src.metrics.binary import BinaryMetric
 from src.train import train_one_epoch, unwrap, append_log
 
-# load a model with a new 2-class head for fine-tuning
-def make_finetune_model(checkpoint_path, device, num_classes=2):
-    model = SiameseTransUNet(pretrained=False)
-    model.load_state_dict(torch.load(checkpoint_path, map_location=device))
-    model.head = SegmentationHead(in_channels=16, out_channels=num_classes)
+
+
+def make_finetune_model(checkpoint_path, device, num_classes=2, model=None):
+    if model is None:
+        model = SiameseTransUNet(pretrained=False)
+    if checkpoint_path is not None:
+        model.load_state_dict(torch.load(checkpoint_path, map_location=device))
+    in_channels = model.head[0].in_channels
+    model.head = SegmentationHead(in_channels=in_channels, out_channels=num_classes)
     return model.to(device)
 
-# damaged-class scores on the validation set
+
 def validate_binary(model, loader, device):
     model.eval()
     metric = BinaryMetric()
@@ -33,7 +37,7 @@ def validate_binary(model, loader, device):
 
     return metric.compute()
 
-# training loop
+
 def fit_binary(model, train_loader, val_loader, loss_fn, optimizer, device, max_epochs, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     log_path = os.path.join(out_dir, "log.csv")
@@ -49,7 +53,8 @@ def fit_binary(model, train_loader, val_loader, loss_fn, optimizer, device, max_
         train_loss = train_one_epoch(model, train_loader, loss_fn, optimizer, device, scaler)
         val = validate_binary(model, val_loader, device)
         print(f"epoch {epoch}/{max_epochs}  train loss {train_loss:.4f}  "
-              f"val F1 {val['f1']:.4f}  IoU {val['iou']:.4f}  precision {val['precision']:.4f}  recall {val['recall']:.4f}")
+              f"val F1 {val['f1']:.4f}  IoU {val['iou']:.4f}  mIoU {val['miou']:.4f}  OA {val['accuracy']:.4f}  "
+              f"precision {val['precision']:.4f}  recall {val['recall']:.4f}")
 
         append_log(log_path, {"epoch": epoch, "train_loss": train_loss, **val})
 
